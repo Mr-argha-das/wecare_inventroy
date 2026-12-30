@@ -120,6 +120,9 @@ def build_template_payload(phone: str, variables: list[str], pdf_reference: str,
         "phone": phone,
         "template_name": config.DIGIFOREST_TEMPLATE_NAME,
         "template_language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
+        # Alias accepted by Digiforest / WACM-style APIs; sends the exact
+        # configured locale instead of letting the provider default to "en".
+        "language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
         "components": [
             {
                 "type": "header",

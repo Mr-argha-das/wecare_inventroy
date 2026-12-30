@@ -141,6 +141,7 @@ def test_bill_creation_sends_exact_existing_invoice_pdf(whatsapp_env, patch_api,
     assert payload["phone"] == "+919876543210"
     assert payload["template_name"] == "invoicefinal"
     assert payload["template_language"] == "en_US"
+    assert payload["language"] == "en_US"
     assert _body_params(payload) == [
         "Khalid bhai",
         bill["bill_number"],
