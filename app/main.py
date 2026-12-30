@@ -129,7 +129,7 @@ def _startup() -> None:
 # ---------------------------------------------------------------------------
 # Routers
 # ---------------------------------------------------------------------------
-from .routers import auth, bills, dashboard, documents, equipment, patients, payments, quotations, reports, services, settings, staff  # noqa: E402
+from .routers import auth, bills, dashboard, documents, equipment, patients, payments, quotations, reports, services, settings, staff, whatsapp  # noqa: E402
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)
@@ -143,6 +143,7 @@ app.include_router(reports.router)
 app.include_router(documents.router)
 app.include_router(staff.router)
 app.include_router(settings.router)
+app.include_router(whatsapp.router)
 
 
 # ---------------------------------------------------------------------------

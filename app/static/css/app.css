@@ -102,8 +102,9 @@ table.data th.sortable:hover { background: #d5e4f5; }
 /* ---------- Badges / buttons ---------- */
 .badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .b-paid, .b-active, .b-available, .b-good, .b-sent, .b-held { background: #e2f4e5; color: #1e7e34; }
-.b-pending, .b-partial, .b-draft, .b-onrent, .b-on-rent { background: #fdf0d3; color: #8a5a00; }
-.b-canceled, .b-cancelled, .b-inactive, .b-lost, .b-damaged { background: #f9dede; color: #a02020; }
+.b-pending, .b-queued, .b-partial, .b-draft, .b-onrent, .b-on-rent { background: #fdf0d3; color: #8a5a00; }
+.b-canceled, .b-cancelled, .b-inactive, .b-lost, .b-damaged, .b-failed { background: #f9dede; color: #a02020; }
+.b-skipped { background: #fdf0d3; color: #8a5a00; }
 .b-sold, .b-returned, .b-adjusted, .b-refunded, .b-converted, .b-partial2 { background: #e3ecf9; color: #174478; }
 .btn { display: inline-block; padding: 8px 16px; border-radius: 8px; border: 1px solid transparent; font-weight: 600; font-size: 14px; cursor: pointer; text-align: center; }
 .btn:hover { text-decoration: none; filter: brightness(0.96); }
