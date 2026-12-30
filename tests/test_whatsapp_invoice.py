@@ -37,6 +37,7 @@ def whatsapp_env(tmp_data, pdf_dir, monkeypatch):
     monkeypatch.setattr(config, "DIGIFOREST_PUBLIC_BASE_URL", "https://billing.example.com")
     monkeypatch.setattr(config, "DIGIFOREST_PDF_MODE", "url")
     monkeypatch.setattr(config, "DIGIFOREST_MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "DIGIFOREST_PAYLOAD_STYLE", "digiforest")
     monkeypatch.setattr(whatsapp_service, "time", type("T", (), {"sleep": staticmethod(lambda _s: None)})())
     # Make the existing invoice PDF completely deterministic across calls.
     db.set_setting("company_settings", "show_time", "0")
@@ -141,12 +142,13 @@ def test_bill_creation_sends_exact_existing_invoice_pdf(whatsapp_env, patch_api,
     assert payload["phone"] == "+919876543210"
     assert payload["template_name"] == "invoicefinal"
     assert payload["template_language"] == "en_US"
+    assert payload["language"] == "en_US"
     assert _body_params(payload) == [
         "Khalid bhai",
         bill["bill_number"],
         db.today_str()[8:10] + "/" + db.today_str()[5:7] + "/" + db.today_str()[:4],
-        "8,500.00",
-        "Partial",
+        "8500",
+        "Partially Paid",
     ]
 
     doc = _document_param(payload)
@@ -176,6 +178,33 @@ def test_bill_creation_sends_exact_existing_invoice_pdf(whatsapp_env, patch_api,
     assert "Sent" in res.text
 
 
+def test_meta_payload_style_uses_nested_template(whatsapp_env, patch_api, client, monkeypatch):
+    monkeypatch.setattr(config, "DIGIFOREST_PAYLOAD_STYLE", "meta")
+    calls, _ = patch_api
+    patient = _patient()
+    client.post("/bills/new", data=_bill_form(patient, _csrf(client)), follow_redirects=True)
+    assert len(calls) == 1
+    payload = json.loads(calls[0].content)
+    assert payload["messaging_product"] == "whatsapp"
+    assert payload["to"] == "+919876543210"
+    assert payload["type"] == "template"
+    assert payload["template"]["name"] == "invoicefinal"
+    assert payload["template"]["language"] == {"code": "en_US"}
+    assert len(payload["template"]["components"][1]["parameters"]) == 5
+    assert whatsapp_service.get_delivery_for_bill(
+        db.find_records("bills", patient_id=patient["patient_id"]).iloc[0].to_dict()["bill_id"]
+    )["status"] == "Sent"
+
+
+def test_amount_and_status_formatting():
+    assert whatsapp_service.format_amount(5000) == "5000"
+    assert whatsapp_service.format_amount(1350.5) == "1350.50"
+    assert whatsapp_service.format_amount(None) == "0"
+    assert whatsapp_service.payment_status_label({"status": "Partial"}) == "Partially Paid"
+    assert whatsapp_service.payment_status_label({"status": "Paid"}) == "Paid"
+    assert whatsapp_service.payment_status_label({}) == "Pending"
+
+
 def test_preview_confirm_also_delivers_invoice(whatsapp_env, patch_api, client):
     calls, _ = patch_api
     patient = _patient()
@@ -196,7 +225,7 @@ def test_preview_confirm_also_delivers_invoice(whatsapp_env, patch_api, client):
     assert _body_params(_payload(calls[0])) == [
         "Khalid bhai", bill["bill_number"],
         db.today_str()[8:10] + "/" + db.today_str()[5:7] + "/" + db.today_str()[:4],
-        "8,500.00", "Pending",
+        "8500", "Pending",
     ]
 
 
@@ -292,6 +321,21 @@ def test_data_uri_mode_attaches_base64_of_exact_pdf(whatsapp_env, patch_api, cli
     attached = base64.b64decode(doc["link"].split(",", 1)[1])
     assert attached == open(delivery["pdf_path"], "rb").read()
     assert attached[:5] == b"%PDF-"
+
+
+def test_html_404_error_is_summarised_with_endpoint(whatsapp_env, patch_api, client):
+    calls, responder = patch_api
+    responder["handler"] = lambda req: httpx.Response(
+        404, text="<!doctype html><html><head><style>.container{padding-top:12%}</style></head></html>"
+    )
+    patient = _patient()
+    res = client.post("/bills/new", data=_bill_form(patient, _csrf(client)), follow_redirects=True)
+    assert res.status_code == 200
+    bill = db.find_records("bills", patient_id=patient["patient_id"]).iloc[0].to_dict()
+    error = whatsapp_service.get_delivery_for_bill(bill["bill_id"])["error"]
+    assert "HTTP 404" in error and "https://api.digiforest.in/messages/template" in error
+    assert "padding-top" not in error and "<html>" not in error
+    assert "API endpoint path is likely incorrect" in error
 
 
 def test_without_api_credentials_billing_still_works(whatsapp_env, patch_api, client, monkeypatch):

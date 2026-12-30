@@ -46,6 +46,11 @@ DIGIFOREST_ENABLED = os.environ.get("DIGIFOREST_ENABLED", "1").strip().lower() n
 DIGIFOREST_PUBLIC_BASE_URL = os.environ.get("DIGIFOREST_PUBLIC_BASE_URL", "").strip().rstrip("/")
 # "auto" (URL when public base is set, else base64 data URI), "url" or "data_uri".
 DIGIFOREST_PDF_MODE = os.environ.get("DIGIFOREST_PDF_MODE", "auto").strip().lower()
+# Request body shape for POST /messages/template:
+#   "digiforest" (default) -> {"phone", "template_name", "template_language", "language", "components"}
+#   "meta"                 -> Meta Cloud API style {"messaging_product", "to", "type", "template": {...}}
+# Use scripts/probe_digiforest.py to find which one your Digiforest account accepts.
+DIGIFOREST_PAYLOAD_STYLE = os.environ.get("DIGIFOREST_PAYLOAD_STYLE", "digiforest").strip().lower()
 DIGIFOREST_TIMEOUT_SECONDS = float(os.environ.get("DIGIFOREST_TIMEOUT_SECONDS", "20"))
 DIGIFOREST_MAX_RETRIES = max(1, int(os.environ.get("DIGIFOREST_MAX_RETRIES", "3")))
 

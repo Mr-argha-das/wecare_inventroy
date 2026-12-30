@@ -10,6 +10,7 @@ status and error is persisted in ``whatsapp_deliveries`` and the activity log.
 """
 import base64
 import hashlib
+import json
 import hmac
 import logging
 import threading
@@ -98,14 +99,29 @@ def recipient_phone(mobile: str) -> str:
     return ("+" if config.DIGIFOREST_PHONE_FORMAT != "digits" else "") + cc + digits
 
 
+def format_amount(value: object) -> str:
+    """Total without the currency symbol, matching the template sample ("5000")."""
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return f"{amount:.0f}" if amount == int(amount) else f"{amount:.2f}"
+
+
+def payment_status_label(bill: dict) -> str:
+    """Patient-facing wording for ``{{5}}`` Payment Status."""
+    status = str(bill.get("status", "") or "Pending").strip()
+    return {"Partial": "Partially Paid", "Canceled": "Cancelled", "Cancelled": "Cancelled"}.get(status, status) or "Pending"
+
+
 def template_variables(bill: dict, patient: dict) -> list[str]:
     """Body variables for ``invoicefinal`` in exact {{1}}..{{5}} order."""
     return [
         str(patient.get("patient_name", "")).strip(),                        # {{1}} Patient Name
         str(bill.get("bill_number", "")).strip(),                            # {{2}} Invoice Number
         format_date(bill.get("bill_date", "")),                              # {{3}} Invoice Date
-        f"{float(bill.get('grand_total', 0) or 0):,.2f}",                    # {{4}} Total Amount
-        str(bill.get("status", "Pending") or "Pending").strip(),             # {{5}} Payment Status
+        format_amount(bill.get("grand_total", 0)),                           # {{4}} Total Amount
+        payment_status_label(bill),                                          # {{5}} Payment Status
     ]
 
 
@@ -115,37 +131,71 @@ def build_template_payload(phone: str, variables: list[str], pdf_reference: str,
     The DOCUMENT header attaches the exact invoice PDF; the BODY component
     supplies the five ``invoicefinal`` variables, so one message carries both.
     """
+    components = [
+        {
+            "type": "header",
+            "parameters": [
+                {
+                    "type": "document",
+                    "document": {
+                        "link": pdf_reference,
+                        "filename": filename,
+                    },
+                }
+            ],
+        },
+        {
+            "type": "body",
+            "parameters": [{"type": "text", "text": str(v)} for v in variables],
+        },
+    ]
+
+    if config.DIGIFOREST_PAYLOAD_STYLE == "meta":
+        # Meta Cloud API native shape (pass-through endpoints).
+        return {
+            "messaging_product": "whatsapp",
+            "to": phone,
+            "type": "template",
+            "template": {
+                "name": config.DIGIFOREST_TEMPLATE_NAME,
+                "language": {"code": config.DIGIFOREST_TEMPLATE_LANGUAGE},
+                "components": components,
+            },
+        }
+
     return {
         "phone": phone,
         "template_name": config.DIGIFOREST_TEMPLATE_NAME,
         "template_language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
-        "components": [
-            {
-                "type": "header",
-                "parameters": [
-                    {
-                        "type": "document",
-                        "document": {
-                            "link": pdf_reference,
-                            "filename": filename,
-                        },
-                    }
-                ],
-            },
-            {
-                "type": "body",
-                "parameters": [{"type": "text", "text": str(v)} for v in variables],
-            },
-        ],
+        # Digiforest reads the locale from here; without it the provider falls
+        # back to "en" and Meta rejects an en_US-only template with 132001.
+        "language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
+        "components": components,
     }
 
 
 def _redact(text: object) -> str:
-    s = str(text or "")
+    s = " ".join(str(text or "").split())
     key = config.DIGIFOREST_API_KEY
     if key and len(key) >= 6:
         s = s.replace(key, "[REDACTED]")
-    return s[:500]
+    return s[:300]
+
+
+def _response_detail(body: object, status: int) -> str:
+    """Short, readable error detail (never dump full HTML error pages)."""
+    if isinstance(body, dict):
+        detail = body.get("message") or body.get("error") or body.get("detail") or body
+        try:
+            detail = json.dumps(detail, ensure_ascii=False)
+        except Exception:
+            detail = str(detail)
+    else:
+        detail = str(body or "")
+    stripped = detail.lstrip().lower()
+    if stripped.startswith("<!doctype") or stripped.startswith("<html"):
+        return "HTML response — API endpoint path is likely incorrect (check DIGIFOREST_API_BASE_URL)"
+    return _redact(detail)
 
 
 def _http_client() -> httpx.Client:
@@ -201,11 +251,8 @@ def send_template(payload: dict) -> str:
         body = _redact(response.text)
 
     if not (200 <= status < 300):
-        detail = body
-        if isinstance(body, dict):
-            detail = body.get("message") or body.get("error") or body.get("detail") or body
         raise WhatsAppAPIError(
-            _redact(f"WhatsApp API returned HTTP {status}: {detail}"),
+            _redact(f"WhatsApp API returned HTTP {status} at {url}: {_response_detail(body, status)}"),
             status_code=status,
             retryable=(status == 429 or status >= 500),
         )
@@ -213,7 +260,7 @@ def send_template(payload: dict) -> str:
         state = str(body.get("status", "")).lower()
         if state in ("error", "failed", "failure") or body.get("success") is False:
             raise WhatsAppAPIError(
-                _redact(f"WhatsApp API rejected message: {body.get('message') or body}"),
+                _redact(f"WhatsApp API rejected message: {_response_detail(body, status)}"),
                 status_code=status,
                 retryable=False,
             )
