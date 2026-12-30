@@ -99,14 +99,29 @@ def recipient_phone(mobile: str) -> str:
     return ("+" if config.DIGIFOREST_PHONE_FORMAT != "digits" else "") + cc + digits
 
 
+def format_amount(value: object) -> str:
+    """Total without the currency symbol, matching the template sample ("5000")."""
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return f"{amount:.0f}" if amount == int(amount) else f"{amount:.2f}"
+
+
+def payment_status_label(bill: dict) -> str:
+    """Patient-facing wording for ``{{5}}`` Payment Status."""
+    status = str(bill.get("status", "") or "Pending").strip()
+    return {"Partial": "Partially Paid", "Canceled": "Cancelled", "Cancelled": "Cancelled"}.get(status, status) or "Pending"
+
+
 def template_variables(bill: dict, patient: dict) -> list[str]:
     """Body variables for ``invoicefinal`` in exact {{1}}..{{5}} order."""
     return [
         str(patient.get("patient_name", "")).strip(),                        # {{1}} Patient Name
         str(bill.get("bill_number", "")).strip(),                            # {{2}} Invoice Number
         format_date(bill.get("bill_date", "")),                              # {{3}} Invoice Date
-        f"{float(bill.get('grand_total', 0) or 0):,.2f}",                    # {{4}} Total Amount
-        str(bill.get("status", "Pending") or "Pending").strip(),             # {{5}} Payment Status
+        format_amount(bill.get("grand_total", 0)),                           # {{4}} Total Amount
+        payment_status_label(bill),                                          # {{5}} Payment Status
     ]
 
 
@@ -116,31 +131,46 @@ def build_template_payload(phone: str, variables: list[str], pdf_reference: str,
     The DOCUMENT header attaches the exact invoice PDF; the BODY component
     supplies the five ``invoicefinal`` variables, so one message carries both.
     """
+    components = [
+        {
+            "type": "header",
+            "parameters": [
+                {
+                    "type": "document",
+                    "document": {
+                        "link": pdf_reference,
+                        "filename": filename,
+                    },
+                }
+            ],
+        },
+        {
+            "type": "body",
+            "parameters": [{"type": "text", "text": str(v)} for v in variables],
+        },
+    ]
+
+    if config.DIGIFOREST_PAYLOAD_STYLE == "meta":
+        # Meta Cloud API native shape (pass-through endpoints).
+        return {
+            "messaging_product": "whatsapp",
+            "to": phone,
+            "type": "template",
+            "template": {
+                "name": config.DIGIFOREST_TEMPLATE_NAME,
+                "language": {"code": config.DIGIFOREST_TEMPLATE_LANGUAGE},
+                "components": components,
+            },
+        }
+
     return {
         "phone": phone,
         "template_name": config.DIGIFOREST_TEMPLATE_NAME,
         "template_language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
-        # Alias accepted by Digiforest / WACM-style APIs; sends the exact
-        # configured locale instead of letting the provider default to "en".
+        # Digiforest reads the locale from here; without it the provider falls
+        # back to "en" and Meta rejects an en_US-only template with 132001.
         "language": config.DIGIFOREST_TEMPLATE_LANGUAGE,
-        "components": [
-            {
-                "type": "header",
-                "parameters": [
-                    {
-                        "type": "document",
-                        "document": {
-                            "link": pdf_reference,
-                            "filename": filename,
-                        },
-                    }
-                ],
-            },
-            {
-                "type": "body",
-                "parameters": [{"type": "text", "text": str(v)} for v in variables],
-            },
-        ],
+        "components": components,
     }
 
 

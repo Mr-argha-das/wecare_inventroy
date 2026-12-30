@@ -141,6 +141,18 @@ DIGIFOREST_TEMPLATE_LANGUAGE=en_US
 DIGIFOREST_COUNTRY_CODE=91
 DIGIFOREST_PUBLIC_BASE_URL=https://billing.example.com     # public HTTPS origin of this app
 DIGIFOREST_PDF_MODE=auto                                   # auto | url | data_uri
+DIGIFOREST_PAYLOAD_STYLE=digiforest                        # digiforest | meta
+```
+
+The template name **and its approved language must match exactly**. A template approved
+as `en_US` cannot be sent as `en` (Meta error **132001** —
+*"template name (invoicefinal) does not exist in en"*). The default payload sends the
+locale as `template_language` **and** `language`; if the provider still forwards `en`,
+switch `DIGIFOREST_PAYLOAD_STYLE=meta` (native Meta Cloud API body). To find the variant
+your account accepts, run on the server:
+
+```bash
+.venv/bin/python scripts/probe_digiforest.py 9876543210   # your own number: sends real messages
 ```
 
 The approved `invoicefinal` template must be an **en_US** template with a **DOCUMENT**
