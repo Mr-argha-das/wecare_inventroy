@@ -294,6 +294,21 @@ def test_data_uri_mode_attaches_base64_of_exact_pdf(whatsapp_env, patch_api, cli
     assert attached[:5] == b"%PDF-"
 
 
+def test_html_404_error_is_summarised_with_endpoint(whatsapp_env, patch_api, client):
+    calls, responder = patch_api
+    responder["handler"] = lambda req: httpx.Response(
+        404, text="<!doctype html><html><head><style>.container{padding-top:12%}</style></head></html>"
+    )
+    patient = _patient()
+    res = client.post("/bills/new", data=_bill_form(patient, _csrf(client)), follow_redirects=True)
+    assert res.status_code == 200
+    bill = db.find_records("bills", patient_id=patient["patient_id"]).iloc[0].to_dict()
+    error = whatsapp_service.get_delivery_for_bill(bill["bill_id"])["error"]
+    assert "HTTP 404" in error and "https://api.digiforest.in/messages/template" in error
+    assert "padding-top" not in error and "<html>" not in error
+    assert "API endpoint path is likely incorrect" in error
+
+
 def test_without_api_credentials_billing_still_works(whatsapp_env, patch_api, client, monkeypatch):
     calls, _ = patch_api
     monkeypatch.setattr(config, "DIGIFOREST_API_KEY", "")

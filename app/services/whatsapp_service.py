@@ -10,6 +10,7 @@ status and error is persisted in ``whatsapp_deliveries`` and the activity log.
 """
 import base64
 import hashlib
+import json
 import hmac
 import logging
 import threading
@@ -141,11 +142,27 @@ def build_template_payload(phone: str, variables: list[str], pdf_reference: str,
 
 
 def _redact(text: object) -> str:
-    s = str(text or "")
+    s = " ".join(str(text or "").split())
     key = config.DIGIFOREST_API_KEY
     if key and len(key) >= 6:
         s = s.replace(key, "[REDACTED]")
-    return s[:500]
+    return s[:300]
+
+
+def _response_detail(body: object, status: int) -> str:
+    """Short, readable error detail (never dump full HTML error pages)."""
+    if isinstance(body, dict):
+        detail = body.get("message") or body.get("error") or body.get("detail") or body
+        try:
+            detail = json.dumps(detail, ensure_ascii=False)
+        except Exception:
+            detail = str(detail)
+    else:
+        detail = str(body or "")
+    stripped = detail.lstrip().lower()
+    if stripped.startswith("<!doctype") or stripped.startswith("<html"):
+        return "HTML response — API endpoint path is likely incorrect (check DIGIFOREST_API_BASE_URL)"
+    return _redact(detail)
 
 
 def _http_client() -> httpx.Client:
@@ -201,11 +218,8 @@ def send_template(payload: dict) -> str:
         body = _redact(response.text)
 
     if not (200 <= status < 300):
-        detail = body
-        if isinstance(body, dict):
-            detail = body.get("message") or body.get("error") or body.get("detail") or body
         raise WhatsAppAPIError(
-            _redact(f"WhatsApp API returned HTTP {status}: {detail}"),
+            _redact(f"WhatsApp API returned HTTP {status} at {url}: {_response_detail(body, status)}"),
             status_code=status,
             retryable=(status == 429 or status >= 500),
         )
@@ -213,7 +227,7 @@ def send_template(payload: dict) -> str:
         state = str(body.get("status", "")).lower()
         if state in ("error", "failed", "failure") or body.get("success") is False:
             raise WhatsAppAPIError(
-                _redact(f"WhatsApp API rejected message: {body.get('message') or body}"),
+                _redact(f"WhatsApp API rejected message: {_response_detail(body, status)}"),
                 status_code=status,
                 retryable=False,
             )
