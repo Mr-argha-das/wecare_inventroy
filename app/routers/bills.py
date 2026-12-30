@@ -2,7 +2,7 @@
 
 import json
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import database as db
@@ -16,12 +16,34 @@ from ..dependencies import (
 )
 from ..permissions import has_permission
 from ..security import validate_csrf
-from ..services import billing_service, payment_service
+from ..services import billing_service, whatsapp_service, payment_service
 from ..services.document_service import company_profile
 from ..utils import client_ip, flash, jsonable, paginate, whatsapp_link
 
 
 router = APIRouter(prefix="/bills", tags=["bills"])
+
+
+def _queue_whatsapp_invoice(bill: dict, background_tasks: BackgroundTasks, request: Request, user: dict) -> None:
+    """Prepare the existing invoice PDF and schedule Digiforest delivery.
+
+    Runs only after the bill (and any initial payment) has been saved. Network
+    calls happen in the background, never blocking the billing response.
+    """
+    delivery = whatsapp_service.prepare_invoice_delivery(
+        bill["bill_id"], user=user, ip=client_ip(request)
+    )
+    if not delivery:
+        return
+    if delivery.get("status") == "Queued":
+        background_tasks.add_task(whatsapp_service.deliver_invoice, delivery["delivery_id"])
+        flash(request, f"Invoice {bill['bill_number']} queued for WhatsApp delivery.")
+    else:
+        flash(
+            request,
+            f"WhatsApp invoice not sent: {delivery.get('error') or 'unknown error'}",
+            "error",
+        )
 
 
 def _bill_form_data(user: dict) -> dict:
@@ -507,6 +529,7 @@ def _check_bill_date(
 @router.post("/new")
 async def bill_create(
     request: Request,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(
         require_permission("create_bill")
     ),
@@ -900,6 +923,8 @@ async def bill_create(
             ip=client_ip(request),
         )
 
+    _queue_whatsapp_invoice(bill, background_tasks, request, user)
+
     flash(
         request,
         f"Bill {bill['bill_number']} created successfully.",
@@ -918,6 +943,7 @@ async def bill_create(
 @router.post("/new/confirm")
 async def bill_confirm(
     request: Request,
+    background_tasks: BackgroundTasks,
     user: dict = Depends(
         require_permission("create_bill")
     ),
@@ -1219,6 +1245,8 @@ async def bill_confirm(
             ip=client_ip(request),
         )
 
+    _queue_whatsapp_invoice(bill, background_tasks, request, user)
+
     flash(
         request,
         f"Bill {bill['bill_number']} created successfully.",
@@ -1304,6 +1332,7 @@ def bill_detail(
                 **full,
                 "logs": logs,
                 "deposits": deposits,
+                "wa_delivery": whatsapp_service.get_delivery_for_bill(bill_id),
                 "today": db.today_str(),
             },
         ),
@@ -1975,3 +2004,30 @@ def bill_whatsapp(
             },
         ),
     )
+
+
+# -------------------------------------------------------------------
+# RETRY AUTOMATIC WHATSAPP INVOICE DELIVERY
+# -------------------------------------------------------------------
+
+@router.post("/{bill_id}/whatsapp/retry")
+async def bill_whatsapp_retry(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    bill_id: str,
+    user: dict = Depends(require_permission("share_whatsapp")),
+):
+    form = await request.form()
+    if not validate_csrf(request.session, form.get("csrf_token")):
+        flash(request, "Session expired. Please try again.", "error")
+        return RedirectResponse(url=f"/bills/{bill_id}", status_code=303)
+
+    delivery, error = whatsapp_service.retry_invoice_delivery(
+        bill_id, user=user, ip=client_ip(request)
+    )
+    if error:
+        flash(request, error, "error")
+    elif delivery:
+        background_tasks.add_task(whatsapp_service.deliver_invoice, delivery["delivery_id"])
+        flash(request, "WhatsApp invoice retry queued.")
+    return RedirectResponse(url=f"/bills/{bill_id}", status_code=303)

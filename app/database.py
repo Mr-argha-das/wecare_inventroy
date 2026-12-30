@@ -265,6 +265,21 @@ SCHEMAS: dict[str, dict[str, object]] = {
         "value": "",
         "updated_at": "",
     },
+    "whatsapp_deliveries": {
+        "delivery_id": "",
+        "bill_id": "",
+        "bill_number": "",
+        "patient_id": "",
+        "phone": "",
+        "status": "Queued",  # Queued | Sent | Failed | Skipped
+        "attempts": 0,
+        "error": "",
+        "pdf_path": "",
+        "pdf_url": "",
+        "message_id": "",
+        "created_at": "",
+        "updated_at": "",
+    },
 }
 
 # Primary key column per table (used by get/update helpers).
@@ -285,6 +300,7 @@ PRIMARY_KEYS = {
     "equipment_transactions": "txn_id",
     "service_records": "record_id",
     "document_settings": "key",
+    "whatsapp_deliveries": "delivery_id",
 }
 
 _locks: dict[str, threading.RLock] = {name: threading.RLock() for name in SCHEMAS}

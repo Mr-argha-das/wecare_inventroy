@@ -32,6 +32,19 @@
       <dt>Created By</dt><dd>{{ bill.created_by or '-' }}</dd>
       <dt>Notes</dt><dd>{{ bill.notes or '-' }}</dd>
       {% if bill.quotation_ref %}<dt>Quotation Ref</dt><dd>{{ bill.quotation_ref }}</dd>{% endif %}
+      {% if wa_delivery %}
+      <dt>WhatsApp Delivery</dt>
+      <dd>
+        {{ badge(wa_delivery.status) }}
+        {% if wa_delivery.error %}<br><span class="small muted">{{ wa_delivery.error }}</span>{% endif %}
+        {% if wa_delivery.status in ['Failed', 'Skipped'] and can('share_whatsapp') %}
+        <form method="post" action="/bills/{{ bill.bill_id }}/whatsapp/retry" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn btn-outline btn-sm" type="submit" style="margin-top:6px">Retry WhatsApp</button>
+        </form>
+        {% endif %}
+      </dd>
+      {% endif %}
     </dl>
   </div>
   <div class="card">
