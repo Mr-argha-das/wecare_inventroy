@@ -417,13 +417,15 @@ def bill_amount_rows(bill: dict, net_received: float) -> list[dict]:
 # Item rows
 # ---------------------------------------------------------------------------
 def _item_units(item: dict) -> float:
-    """Billable units actually multiplied by the rate (days / qty / qty*days)."""
+    """Billable units actually multiplied by the rate (days / months / qty)."""
     unit_type = _s(item.get("unit_type")).lower()
     units = _f(item.get("units"))
     if units:
         return units
     if unit_type == "days":
         return _f(item.get("days")) or _f(item.get("quantity"))
+    if unit_type == "months":
+        return _f(item.get("months")) or _f(item.get("quantity"))
     if unit_type == "both":
         return (_f(item.get("quantity")) or 1) * (_f(item.get("days")) or 1)
     return _f(item.get("quantity")) or _f(item.get("days"))
@@ -456,9 +458,23 @@ def _item_rows(items: list[dict]) -> list[list[dict]]:
     return rows
 
 
-# ---------------------------------------------------------------------------
-# Builder
-# ---------------------------------------------------------------------------
+def _uses_months_basis(items) -> bool:
+    """True when every line item is charged month wise (flat monthly rate)."""
+    rows = [i for i in (items or []) if isinstance(i, dict)]
+    return bool(rows) and all(_s(i.get("unit_type")).lower() == "months" for i in rows)
+
+
+def _months_columns(base: list[dict]) -> list[dict]:
+    """Same invoice columns, but the Days column reads Months."""
+    columns = []
+    for col in base:
+        col = dict(col)
+        if col.get("cls") == "days":
+            col["label"] = "Months"
+        columns.append(col)
+    return columns
+
+
 def build_document(doc_type: str, ctx: dict) -> dict:
     """Convert a document context into the shared A4 layout model."""
     company = ctx.get("company", {}) or {}
@@ -497,6 +513,8 @@ def build_document(doc_type: str, ctx: dict) -> dict:
             bill.get("bill_date") or ctx.get("doc_date"), _time_of(bill.get("created_at")),
             extra=extra, po_date=True)
         doc["table"]["rows"] = _item_rows(ctx.get("items") or [])
+        if _uses_months_basis(ctx.get("items")):
+            doc["table"]["columns"] = _months_columns(INVOICE_COLUMNS)
         doc["blocks"] = _blocks(amount_in_words(bill.get("grand_total")),
                                 _s(ctx.get("payment_type")), company,
                                 words_title="Invoice Amount in Words")
@@ -516,6 +534,8 @@ def build_document(doc_type: str, ctx: dict) -> dict:
                                           _time_of(quo.get("created_at")), label="Quotation No.",
                                           extra=extra, heading="Quotation Details")
         doc["table"]["rows"] = _item_rows(ctx.get("items") or [])
+        if _uses_months_basis(ctx.get("items")):
+            doc["table"]["columns"] = _months_columns(INVOICE_COLUMNS)
         doc["blocks"] = _blocks(amount_in_words(quo.get("grand_total")), "",
                                 company, terms=_s(quo.get("terms")) or _s(company.get("terms")))
         amounts = [_amount("Sub Total", quo.get("subtotal"))]

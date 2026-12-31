@@ -33,7 +33,7 @@
         <div class="field"><label>Website</label><input name="website" value="{{ company.website|default('') }}" placeholder="www.example.com"></div>
         <div class="field"><label>Signature Name</label><input name="signature_name" value="{{ company.signature_name|default('Authorized Signatory') }}"></div>
         <div class="field"><label>Invoice Number Prefix</label><input name="invoice_prefix" value="{{ company.invoice_prefix|default('WC-INV') }}" placeholder="WC-INV">
-          <span class="small muted">New bills become <code>{{ company.invoice_prefix|default('WC-INV') }}-YYYY-000001</code>. Old bill numbers stay unchanged.</span>
+          <span class="small muted">New bills become <code>{{ company.invoice_prefix|default('WC-INV') }}-YYYY-01</code> (har saal 01 se). Old bill numbers stay unchanged.</span>
         </div>
       </div>
       <div class="field"><label>Office Address</label>

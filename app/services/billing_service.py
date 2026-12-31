@@ -305,6 +305,7 @@ def prepare_bill_payload(
         unit_type = resolved["unit_type"]
         qty = float(resolved["quantity"])
         days = float(resolved["days"])
+        months = float(resolved.get("months", 0))
         units = float(resolved["units"])
 
         try:
@@ -358,11 +359,14 @@ def prepare_bill_payload(
                     "",
                 ),
 
-                # Qty / Days basis fields
+                # Qty / Days / Months basis fields
                 "unit_type": unit_type,
                 "charge_mode": unit_type,
                 "quantity": qty,
                 "days": days,
+                "months": months,
+                "start_month": item.get("start_month", ""),
+                "end_month": item.get("end_month", ""),
                 "units": units,
 
                 "rate": rate,
@@ -375,6 +379,7 @@ def prepare_bill_payload(
                     rate,
                     disc,
                     days=days,
+                    months=months,
                     unit_type=unit_type,
                 ),
             }
@@ -1047,6 +1052,21 @@ def duplicate_bill_payload(
                     0,
                 ),
 
+                "months": it.get(
+                    "months",
+                    0,
+                ),
+
+                "start_month": it.get(
+                    "start_month",
+                    "",
+                ),
+
+                "end_month": it.get(
+                    "end_month",
+                    "",
+                ),
+
                 "rate": it.get(
                     "rate",
                     0,
@@ -1306,6 +1326,21 @@ def _sync_service_records(
                 "days": item.get(
                     "days",
                     0,
+                ),
+
+                "months": item.get(
+                    "months",
+                    0,
+                ),
+
+                "start_month": item.get(
+                    "start_month",
+                    "",
+                ),
+
+                "end_month": item.get(
+                    "end_month",
+                    "",
                 ),
 
                 "unit_type": item.get(

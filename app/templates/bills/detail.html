@@ -61,7 +61,7 @@
 <div class="card">
   <h3>Line Items</h3>
   <div class="table-wrap"><table class="data">
-    <thead><tr><th>#</th><th>Description</th><th>Type</th><th>Period</th><th class="num">Qty / Days</th><th class="num">Rate</th><th class="num">Discount</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>#</th><th>Description</th><th>Type</th><th>Period</th><th class="num">Qty / Days / Months</th><th class="num">Rate</th><th class="num">Discount</th><th class="num">Amount</th></tr></thead>
     <tbody>
       {% for it in items %}
       <tr>
@@ -70,7 +70,9 @@
         <td>{{ it.item_type|capitalize }}{% if it.billing_type %} ({{ it.billing_type }}){% endif %}</td>
         <td>{% if it.start_date %}{{ it.start_date|ddmmyyyy }} - {{ it.end_date|ddmmyyyy }}{% else %}-{% endif %}</td>
         <td class="num">
-          {% if it.unit_type == 'days' %}
+          {% if it.unit_type == 'months' %}
+            {{ '%g'|format(it.months if it.months else it.units) }} Months
+          {% elif it.unit_type == 'days' %}
             {{ '%g'|format(it.days) }} Days
           {% else %}
             {{ '%g'|format(it.quantity) }} Qty

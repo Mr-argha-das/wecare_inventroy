@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .. import database as db
 from ..audit import log_activity
-from ..calculations import money, rental_quantity
+from ..calculations import money, month_quantity, rental_quantity
 from ..dependencies import (
     get_current_user,
     require_permission,
@@ -136,7 +136,7 @@ def _parse_items(raw: str) -> list[dict]:
             or "qty"
         ).strip().lower()
 
-        if unit_type not in ("qty", "days"):
+        if unit_type not in ("qty", "days", "months"):
             unit_type = "qty"
 
         # ---------------- Quantity ----------------
@@ -150,6 +150,23 @@ def _parse_items(raw: str) -> list[dict]:
             days = float(it.get("days", 0) or 0)
         except Exception:
             days = 0.0
+
+        # ---------------- Months (flat monthly charge) ----------------
+        start_month = str(it.get("start_month", "") or "").strip()
+        end_month = str(it.get("end_month", "") or "").strip()
+
+        try:
+            months = float(it.get("months", 0) or 0)
+        except Exception:
+            months = 0.0
+
+        # Months basis: month range se count nikal lo
+        if unit_type == "months" and months <= 0:
+            auto_months = month_quantity(start_month, end_month or start_month)
+            if not auto_months and start and end:
+                auto_months = month_quantity(start, end)
+            if auto_months:
+                months = float(auto_months)
 
         # Agar days manually enter nahi kiye to date range se nikal lo
         if days <= 0 and start and end:
@@ -201,6 +218,9 @@ def _parse_items(raw: str) -> list[dict]:
                 "charge_mode": unit_type,
                 "quantity": qty,
                 "days": days,
+                "months": months,
+                "start_month": start_month,
+                "end_month": end_month,
                 "rate": rate,
                 "discount": disc,
             }

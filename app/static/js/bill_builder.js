@@ -118,7 +118,8 @@
       // Charge mode: "qty" (default) or "days"
       // (prefill se charge_mode ya unit_type, dono me se jo mile)
       var savedMode = item.charge_mode || item.unit_type;
-      var chargeMode = savedMode === "days" ? "days" : "qty";
+      var chargeMode =
+        savedMode === "days" || savedMode === "months" ? savedMode : "qty";
 
       div.innerHTML =
         '<div class="form-grid">' +
@@ -199,6 +200,9 @@
         '<option value="days"' +
         (chargeMode === "days" ? " selected" : "") +
         ">Days</option>" +
+        '<option value="months"' +
+        (chargeMode === "months" ? " selected" : "") +
+        ">Months</option>" +
         "</select>" +
         "</div>" +
 
@@ -215,6 +219,29 @@
         "<label>Days</label>" +
         '<input type="number" min="0" step="1" data-f="days" value="' +
         esc(item.days != null && Number(item.days) > 0 ? item.days : 1) +
+        '">' +
+        "</div>" +
+
+        /* Month wise (flat monthly charge): month range choose karo,
+           months count khud bhar jayega (monthly rate x months). */
+        '<div class="field field-month-from" style="display:none">' +
+        "<label>From Month</label>" +
+        '<input type="month" data-f="start_month" value="' +
+        esc(item.start_month || "") +
+        '">' +
+        "</div>" +
+
+        '<div class="field field-month-to" style="display:none">' +
+        "<label>To Month</label>" +
+        '<input type="month" data-f="end_month" value="' +
+        esc(item.end_month || "") +
+        '">' +
+        "</div>" +
+
+        '<div class="field field-months" style="display:none">' +
+        "<label>Months</label>" +
+        '<input type="number" min="0" step="1" data-f="months" value="' +
+        esc(item.months != null && Number(item.months) > 0 ? item.months : 1) +
         '">' +
         "</div>" +
 
@@ -270,22 +297,30 @@
       var modeEl = $("[data-f='charge_mode']", div);
       var mode = modeEl ? modeEl.value : "qty";
 
-      var qtyField = $(".field-qty", div);
-      var daysField = $(".field-days", div);
-      var qtyInput = $("[data-f='quantity']", div);
-      var daysInput = $("[data-f='days']", div);
+      var isDays = mode === "days";
+      var isMonths = mode === "months";
 
-      if (mode === "days") {
-        if (qtyField) qtyField.style.display = "none";
-        if (daysField) daysField.style.display = "";
-        if (qtyInput) qtyInput.disabled = true;
-        if (daysInput) daysInput.disabled = false;
-      } else {
-        if (qtyField) qtyField.style.display = "";
-        if (daysField) daysField.style.display = "none";
-        if (qtyInput) qtyInput.disabled = false;
-        if (daysInput) daysInput.disabled = true;
-      }
+      var show = function (selector, on) {
+        var field = $(selector, div);
+        if (field) field.style.display = on ? "" : "none";
+      };
+
+      var enable = function (name, on) {
+        var input = $("[data-f='" + name + "']", div);
+        if (input) input.disabled = !on;
+      };
+
+      show(".field-qty", !isDays && !isMonths);
+      show(".field-days", isDays);
+      show(".field-month-from", isMonths);
+      show(".field-month-to", isMonths);
+      show(".field-months", isMonths);
+
+      enable("quantity", !isDays && !isMonths);
+      enable("days", isDays);
+      enable("months", isMonths);
+      enable("start_month", isMonths);
+      enable("end_month", isMonths);
     }
 
     function daysBetween(a, b) {
@@ -328,6 +363,68 @@
       daysEl.value = units > 0 ? units : 1;
     }
 
+    function pad2(n) {
+      return (n < 10 ? "0" : "") + n;
+    }
+
+    function currentMonth() {
+      var now = new Date();
+      return now.getFullYear() + "-" + pad2(now.getMonth() + 1);
+    }
+
+    function monthIndex(value) {
+      if (!value) return -1;
+
+      var parts = String(value).split("-");
+      var y = parseInt(parts[0], 10);
+      var m = parseInt(parts[1], 10);
+
+      if (!y || !m) return -1;
+
+      return y * 12 + (m - 1);
+    }
+
+    /* Month wise charge: From/To month se Months count aur invoice ka
+       period (1st din se last din) auto-fill ho jaata hai. */
+    function autoFillMonths(div) {
+      var modeEl = $("[data-f='charge_mode']", div);
+      if (!modeEl || modeEl.value !== "months") return;
+
+      var fromEl = $("[data-f='start_month']", div);
+      var toEl = $("[data-f='end_month']", div);
+      var monthsEl = $("[data-f='months']", div);
+
+      if (!fromEl || !toEl || !monthsEl) return;
+
+      if (!fromEl.value) fromEl.value = currentMonth();
+      if (!toEl.value) toEl.value = fromEl.value;
+
+      var a = monthIndex(fromEl.value);
+      var b = monthIndex(toEl.value);
+
+      if (a < 0) return;
+
+      if (b < a) {
+        b = a;
+        toEl.value = fromEl.value;
+      }
+
+      var count = b - a + 1;
+      monthsEl.value = count > 0 ? count : 1;
+
+      var startDateEl = $("[data-f='start_date']", div);
+      var endDateEl = $("[data-f='end_date']", div);
+
+      var sy = Math.floor(a / 12);
+      var sm = (a % 12) + 1;
+      var ey = Math.floor(b / 12);
+      var em = (b % 12) + 1;
+      var lastDay = new Date(ey, em, 0).getDate();
+
+      if (startDateEl) startDateEl.value = sy + "-" + pad2(sm) + "-01";
+      if (endDateEl) endDateEl.value = ey + "-" + pad2(em) + "-" + pad2(lastDay);
+    }
+
     function collect() {
       var items = [];
 
@@ -361,18 +458,26 @@
         var end = g("end_date");
         var mode = g("charge_mode") || "qty";
 
-        var qty, days;
+        var qty, days, months;
 
-        if (mode === "days") {
+        if (mode === "months") {
+          // Months is the active driver (flat monthly charge).
+          months = parseFloat(g("months"));
+          if (!(months > 0)) months = 0;
+          qty = 1;
+          days = 1;
+        } else if (mode === "days") {
           // Days is the active driver; Qty treated as 1.
           days = parseFloat(g("days"));
           if (!(days > 0)) days = 0;
           qty = 1;
+          months = 1;
         } else {
           // Qty is the active driver; Days treated as 1.
           qty = parseFloat(g("quantity"));
           if (!(qty > 0)) qty = 0;
           days = 1;
+          months = 1;
         }
 
         var serial = "";
@@ -403,6 +508,12 @@
 
           quantity: qty,
           days: days,
+          months: months,
+
+          // Month wise charge ka range (flat monthly x month count)
+          start_month: g("start_month"),
+          end_month: g("end_month"),
+
           rate: parseFloat(g("rate")) || 0,
           discount: parseFloat(g("discount")) || 0
         });
@@ -492,7 +603,7 @@
 
         var line = Math.max(
           0,
-          it.quantity * it.days * it.rate - it.discount
+          it.quantity * it.days * (it.months || 1) * it.rate - it.discount
         );
 
         subtotal += line;
@@ -649,7 +760,40 @@
        */
       if (e.target.getAttribute("data-f") === "charge_mode") {
         syncChargeMode(div);
-        autoFillDays(div);
+
+        if (e.target.value === "months") {
+          // Month wise = flat monthly rate, isliye billing type Monthly
+          var billingEl = $("[data-f='billing_type']", div);
+          var billingVal = billingEl ? billingEl.value : "";
+
+          if (
+            billingEl &&
+            (!billingVal || billingVal === "Per Day" || billingVal === "Daily")
+          ) {
+            billingEl.value = "Monthly";
+          }
+
+          // Equipment ka monthly rate le lo (agar available ho)
+          if ($(".item-type", div).value === "equipment") {
+            var eqSel = $all("[data-f='ref_select']", div).filter(function (c) {
+              return c.closest(".field").style.display !== "none";
+            })[0];
+
+            var eqFound =
+              eqSel &&
+              equipment.filter(function (x) {
+                return x.equipment_id === eqSel.value;
+              })[0];
+
+            if (eqFound && eqFound.monthly_rate != null) {
+              $("[data-f='rate']", div).value = eqFound.monthly_rate;
+            }
+          }
+
+          autoFillMonths(div);
+        } else {
+          autoFillDays(div);
+        }
       }
 
       /*
@@ -749,6 +893,16 @@
         autoFillDays(div);
       }
 
+      /*
+       * From/To month change -> Months count + invoice period auto-fill
+       */
+      if (
+        e.target.getAttribute("data-f") === "start_month" ||
+        e.target.getAttribute("data-f") === "end_month"
+      ) {
+        autoFillMonths(div);
+      }
+
       recalc();
     });
 
@@ -764,6 +918,14 @@
           e.target.getAttribute("data-f") === "end_date")
       ) {
         autoFillDays(div);
+      }
+
+      if (
+        div &&
+        (e.target.getAttribute("data-f") === "start_month" ||
+          e.target.getAttribute("data-f") === "end_month")
+      ) {
+        autoFillMonths(div);
       }
 
       recalc();
@@ -877,10 +1039,13 @@
         for (var i = 0; i < res.items.length; i++) {
           var it = res.items[i];
 
-          var isDaysMode = it.charge_mode === "days";
+          var mode = it.charge_mode;
 
-          var driver = isDaysMode ? it.days : it.quantity;
-          var driverName = isDaysMode ? "Days" : "Qty";
+          var driver =
+            mode === "days" ? it.days : mode === "months" ? it.months : it.quantity;
+
+          var driverName =
+            mode === "days" ? "Days" : mode === "months" ? "Months" : "Qty";
 
           if (!(driver > 0)) {
             e.preventDefault();
@@ -902,7 +1067,7 @@
             return;
           }
 
-          if (it.discount > it.quantity * it.days * it.rate) {
+          if (it.discount > it.quantity * it.days * (it.months || 1) * it.rate) {
             e.preventDefault();
             alert("Item " + (i + 1) + ": discount exceeds line amount.");
             return;
