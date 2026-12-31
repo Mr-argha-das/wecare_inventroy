@@ -528,10 +528,55 @@ def invoice_prefix() -> str:
     return cleaned or DEFAULT_INVOICE_PREFIX
 
 
+# Bill numbers: WC-INV-2026-01, -02 ... (har saal 01 se reset).
+# Purane 6-digit numbers (WC-INV-2026-000001) counting me nahi aate, isliye naya
+# counter 01 se shuru hota hai; wo bills apne number se hi rahenge.
+BILL_NUMBER_PADDING = 2
+
+
+def format_bill_number(prefix: str, sequence: int) -> str:
+    """prefix + kam se kam 2 digit (01, 02 ... 99, 100 ...)."""
+    return f"{prefix}{max(int(sequence), 0):0{BILL_NUMBER_PADDING}d}"
+
+
+def _is_legacy_bill_number(tail: str) -> bool:
+    """Purana format: exactly 6 digit zero-padded (000001)."""
+    return len(tail) == 6 and tail.startswith("0")
+
+
+def _next_bill_sequence(prefix: str) -> int:
+    """Us saal (prefix) ka agla number — legacy 6-digit numbers ignore."""
+    df = read_table("bills")
+    best = 0
+    counted = 0
+
+    if not df.empty and "bill_number" in df.columns:
+        for val in df["bill_number"].astype(str):
+            if not val.startswith(prefix):
+                continue
+
+            tail = val[len(prefix):]
+
+            if not tail.isdigit():
+                continue
+
+            if _is_legacy_bill_number(tail):
+                continue
+
+            counted += 1
+
+            try:
+                best = max(best, int(tail))
+            except ValueError:
+                continue
+
+    return max(best + 1, counted + 1)
+
+
 def generate_bill_number(bill_date: str | None = None) -> str:
     year = (bill_date or today_str())[:4]
     prefix = f"{invoice_prefix()}-{year}-"
-    return f"{prefix}{_next_sequence('bills', 'bill_number', prefix):06d}"
+    return format_bill_number(prefix, _next_bill_sequence(prefix))
 
 
 def generate_payment_id() -> str:

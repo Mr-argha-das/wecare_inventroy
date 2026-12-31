@@ -303,3 +303,59 @@ def test_bill_preview_shows_months(admin_user):
     assert preview.status_code == 200
     assert "2 Months" in preview.text
     assert "10,000" in preview.text or "10000" in preview.text
+
+
+# ---------------------------------------------------------------------------
+# Bill numbering: WC-INV-YYYY-01, -02 ... (har saal 01 se reset)
+# ---------------------------------------------------------------------------
+def test_bill_numbers_start_from_01_and_increment(admin_user):
+    assert db.generate_bill_number("2026-07-01") == "WC-INV-2026-01"
+
+    db.append_record("bills", {"bill_id": "B-1", "bill_number": "WC-INV-2026-01",
+                               "bill_date": "2026-07-01"})
+    assert db.generate_bill_number("2026-07-01") == "WC-INV-2026-02"
+
+    db.append_record("bills", {"bill_id": "B-2", "bill_number": "WC-INV-2026-02",
+                               "bill_date": "2026-07-01"})
+    assert db.generate_bill_number("2026-07-01") == "WC-INV-2026-03"
+
+
+def test_legacy_six_digit_numbers_are_ignored(admin_user):
+    for i in (1, 2, 3, 4):
+        db.append_record("bills", {
+            "bill_id": f"LEG-{i}", "bill_number": f"WC-INV-2026-{i:06d}",
+            "bill_date": "2026-01-01",
+        })
+
+    # Purane 000001..000004 count me nahi aate -> naya counter 01 se
+    assert db.generate_bill_number("2026-07-01") == "WC-INV-2026-01"
+
+
+def test_bill_numbering_resets_every_year(admin_user):
+    db.append_record("bills", {"bill_id": "Y-2026", "bill_number": "WC-INV-2026-07",
+                               "bill_date": "2026-12-31"})
+    assert db.generate_bill_number("2026-12-31") == "WC-INV-2026-08"
+    assert db.generate_bill_number("2027-01-01") == "WC-INV-2027-01"
+
+
+def test_bill_number_padding_grows_after_99(admin_user):
+    assert db.format_bill_number("WC-INV-2026-", 1) == "WC-INV-2026-01"
+    assert db.format_bill_number("WC-INV-2026-", 9) == "WC-INV-2026-09"
+    assert db.format_bill_number("WC-INV-2026-", 10) == "WC-INV-2026-10"
+    assert db.format_bill_number("WC-INV-2026-", 99) == "WC-INV-2026-99"
+    assert db.format_bill_number("WC-INV-2026-", 100) == "WC-INV-2026-100"
+
+
+def test_created_bill_gets_short_number(admin_user):
+    p = _patient()
+    s = _service()
+    payload, _ = billing_service.prepare_bill_payload(
+        patient_id=p["patient_id"], bill_type="service", bill_date=db.today_str(),
+        items=[_month_item(s)], gst_applicable="no", gst_rate=0,
+    )
+    first = billing_service.create_bill(payload, user=admin_user, ip="test")
+    second = billing_service.create_bill(payload, user=admin_user, ip="test")
+
+    year = db.today_str()[:4]
+    assert first["bill_number"] == f"WC-INV-{year}-01"
+    assert second["bill_number"] == f"WC-INV-{year}-02"
