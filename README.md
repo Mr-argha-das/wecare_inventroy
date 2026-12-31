@@ -35,6 +35,9 @@ settings, backup, and global search.
   Price, Amount, **invoice amount in words**, payment type, terms, bank details with UPI QR,
   amounts panel, optional signature, page footer — millimetre-identical on screen, in print
   and in the downloaded PDF (same layout engine, `app/services/invoice_layout.py`)
+- **Billing basis — Qty / Days / Months** — each line item is charged by Qty, by Days
+  (start–end date auto-counts) or **month wise**: pick the From/To month, the month count
+  is calculated and the charge is the flat monthly rate × months (din count se farq nahi)
 - **WhatsApp share** — pre-filled `wa.me` message with bill/patient/amounts (honest about
   manual PDF attach — browsers can't auto-attach files)
 - **Automatic WhatsApp invoices (Digiforest)** — on successful bill creation the exact

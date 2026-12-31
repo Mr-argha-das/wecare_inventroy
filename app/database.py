@@ -112,11 +112,15 @@ SCHEMAS: dict[str, dict[str, object]] = {
         "start_date": "",
         "end_date": "",
         "billing_type": "",
-        # ---- Qty / Days basis (NEW) ----
-        "unit_type": "qty",  # qty | days
+        # ---- Qty / Days / Months basis ----
+        "unit_type": "qty",  # qty | days | months
         "charge_mode": "qty",
         "quantity": 0.0,
         "days": 0.0,
+        # Month wise (flat monthly) charge: month range + month count
+        "months": 0.0,
+        "start_month": "",
+        "end_month": "",
         "units": 0.0,
         "rate": 0.0,
         "discount": 0.0,

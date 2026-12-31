@@ -70,6 +70,46 @@ def rental_quantity(start_date, end_date, billing_type):
     return days
 
 
+def parse_month(value):
+    """Parse a month value into (year, month). Accepts 2026-12, 2026-12-01, 12/2026."""
+    if value in (None, ""):
+        return None
+
+    if isinstance(value, datetime):
+        return (value.year, value.month)
+
+    if isinstance(value, date):
+        return (value.year, value.month)
+
+    text = str(value).strip()
+
+    for fmt in ("%Y-%m", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%m/%Y", "%Y/%m"):
+        try:
+            parsed = datetime.strptime(text, fmt)
+            return (parsed.year, parsed.month)
+        except ValueError:
+            continue
+
+    return None
+
+
+def month_quantity(start_month, end_month=None):
+    """Month count between two months, both ends inclusive.
+
+    Dec 2026 - Feb 2027 -> 3. Ek hi month diya ho to 1.
+    """
+    start = parse_month(start_month)
+
+    if not start:
+        return 0
+
+    end = parse_month(end_month) or start
+
+    months = ((end[0] - start[0]) * 12) + (end[1] - start[1]) + 1
+
+    return months if months > 0 else 0
+
+
 def D(value: object) -> Decimal:
     """Safely convert a value to Decimal."""
     try:
@@ -117,6 +157,7 @@ def _rounded(value: object) -> Decimal:
 UNIT_QTY = "qty"
 UNIT_DAYS = "days"
 UNIT_BOTH = "both"
+UNIT_MONTHS = "months"
 
 _QTY_ALIASES = {
     "qty", "quantity", "unit", "units", "nos", "no", "piece", "pieces", "fixed",
@@ -127,13 +168,18 @@ _DAYS_ALIASES = {
     "duration", "rental", "date", "dates",
 }
 
+_MONTHS_ALIASES = {
+    "month", "months", "monthly", "per month", "per_month", "permonth",
+    "month wise", "month_wise", "monthwise",
+}
+
 _BOTH_ALIASES = {
     "both", "qty_days", "qty*days", "qty x days", "qtydays", "multiply",
 }
 
 
 def normalize_unit_type(value: object):
-    """Dropdown value ko qty / days / both me convert karta hai."""
+    """Dropdown value ko qty / days / months / both me convert karta hai."""
     if value in (None, ""):
         return None
 
@@ -145,6 +191,9 @@ def normalize_unit_type(value: object):
     if text in _DAYS_ALIASES:
         return UNIT_DAYS
 
+    if text in _MONTHS_ALIASES:
+        return UNIT_MONTHS
+
     if text in _BOTH_ALIASES:
         return UNIT_BOTH
 
@@ -152,10 +201,10 @@ def normalize_unit_type(value: object):
 
 
 def resolve_units(item: dict) -> dict:
-    """Item ke liye billable units nikalta hai (qty ya days ke hisaab se).
+    """Item ke liye billable units nikalta hai (qty / days / months ke hisaab se).
 
-    Agar unit_type saaf-saaf diya gaya hai (qty / days / both), to sirf wahi
-    field use hoti hai. Doosri field se chupchap fallback NAHI hota, taaki
+    Agar unit_type saaf-saaf diya gaya hai (qty / days / months / both), to sirf
+    wahi field use hoti hai. Doosri field se chupchap fallback NAHI hota, taaki
     galat / khaali value par validation error aaye, galat bill na bane.
 
     Fallback sirf tab hota hai jab unit_type diya hi nahi gaya (purana data).
@@ -170,8 +219,37 @@ def resolve_units(item: dict) -> dict:
         item.get("no_of_days", item.get("num_days")),
     )
 
-    # Days manually nahi bhara -> dates se nikal lo
-    if days_raw in (None, ""):
+    months_raw = item.get(
+        "months",
+        item.get("month_count", item.get("no_of_months")),
+    )
+
+    unit_type = normalize_unit_type(
+        item.get("unit_type")
+        or item.get("basis")
+        or item.get("charge_basis")
+    )
+
+    explicit = unit_type is not None
+
+    # Months basis: month range se month count nikal lo (flat monthly charge)
+    if unit_type == UNIT_MONTHS and months_raw in (None, ""):
+        derived_months = month_quantity(
+            item.get("start_month"),
+            item.get("end_month") or item.get("start_month"),
+        )
+
+        if not derived_months:
+            derived_months = month_quantity(
+                item.get("start_date"),
+                item.get("end_date"),
+            )
+
+        if derived_months:
+            months_raw = derived_months
+
+    # Days manually nahi bhara -> dates se nikal lo (months basis me nahi)
+    if days_raw in (None, "") and unit_type != UNIT_MONTHS:
         derived = rental_quantity(
             item.get("start_date"),
             item.get("end_date"),
@@ -183,14 +261,7 @@ def resolve_units(item: dict) -> dict:
 
     quantity = _non_negative(qty_raw)
     days = _non_negative(days_raw)
-
-    unit_type = normalize_unit_type(
-        item.get("unit_type")
-        or item.get("basis")
-        or item.get("charge_basis")
-    )
-
-    explicit = unit_type is not None
+    months = _non_negative(months_raw)
 
     # Frontend ne basis nahi bheja -> khud samajh lo
     if unit_type is None:
@@ -203,6 +274,10 @@ def resolve_units(item: dict) -> dict:
         units = days
         if not explicit and units <= 0 and quantity > 0:
             units = quantity
+
+    elif unit_type == UNIT_MONTHS:
+        # Flat monthly charge: months x monthly rate (din count se farq nahi)
+        units = months
 
     elif unit_type == UNIT_BOTH:
         q = quantity if quantity > 0 else Decimal("1")
@@ -218,16 +293,17 @@ def resolve_units(item: dict) -> dict:
         "unit_type": unit_type,
         "quantity": quantity,
         "days": days,
+        "months": months,
         "units": _non_negative(units),
     }
 
 
 def validate_item_units(item: dict):
-    """Selected basis (Qty ya Days) ki value 0 se badi honi chahiye."""
+    """Selected basis (Qty / Days / Months) ki value 0 se badi honi chahiye."""
     resolved = resolve_units(item)
 
     if resolved["units"] <= 0:
-        return "Either Qty or Days is required."
+        return "Either Qty, Days or Months is required."
 
     return None
 
@@ -242,21 +318,24 @@ def line_total(
     discount: object = 0,
     *,
     days: object = None,
+    months: object = None,
     unit_type: object = None,
 ) -> float:
     """Ek invoice line ka total.
 
     units x rate - discount
 
-    units = quantity   (unit_type = "qty")
-          = days       (unit_type = "days")
-          = qty * days (unit_type = "both")
+    units = quantity    (unit_type = "qty")
+          = days        (unit_type = "days")
+          = months      (unit_type = "months", flat monthly charge)
+          = qty * days  (unit_type = "both")
     """
 
     resolved = resolve_units(
         {
             "quantity": quantity,
             "days": days,
+            "months": months,
             "unit_type": unit_type,
         }
     )

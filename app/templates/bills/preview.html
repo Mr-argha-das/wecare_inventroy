@@ -19,15 +19,23 @@
 <div class="card">
   <h3>Items</h3>
   <div class="table-wrap"><table class="data">
-    <thead><tr><th>#</th><th>Description</th><th>Type</th><th>Period</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Discount</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>#</th><th>Description</th><th>Type</th><th>Period</th><th class="num">Qty / Days / Months</th><th class="num">Rate</th><th class="num">Discount</th><th class="num">Amount</th></tr></thead>
     <tbody>
       {% for it in payload['items'] %}
-      {% set amt = it.quantity * it.rate - it.discount %}
+      {% set amt = it.amount if it.amount is defined else (it.quantity * it.days|default(1) * it.months|default(1) * it.rate - it.discount) %}
       <tr>
         <td>{{ loop.index }}</td><td>{{ it.description }}{% if it.serial_number %}<br><span class="small muted">S/N: {{ it.serial_number }}</span>{% endif %}</td>
         <td>{{ it.item_type|capitalize }} {{ ('(' ~ it.billing_type ~ ')') if it.billing_type }}</td>
         <td>{% if it.start_date %}{{ it.start_date|ddmmyyyy }} - {{ it.end_date|ddmmyyyy }}{% else %}-{% endif %}</td>
-        <td class="num">{{ it.quantity }}</td><td class="num">{{ it.rate|inr }}</td>
+        <td class="num">
+          {% if it.unit_type == 'months' %}
+            {{ '%g'|format(it.months or it.units or it.quantity) }} Months
+          {% elif it.unit_type == 'days' %}
+            {{ '%g'|format(it.days or it.units or it.quantity) }} Days
+          {% else %}
+            {{ '%g'|format(it.quantity) }}
+          {% endif %}
+        </td><td class="num">{{ it.rate|inr }}</td>
         <td class="num">{{ it.discount|inr }}</td><td class="num">{{ amt|inr }}</td>
       </tr>
       {% endfor %}
